@@ -136,6 +136,7 @@ class RemoveStatusService < BaseService
 
     return if skip_streaming?
 
+    redis.publish(VirtualKemomimiRelay::Stream::CHANNEL, @payload)
     redis.publish('timeline:public', @payload)
     redis.publish(@status.local? ? 'timeline:public:local' : 'timeline:public:remote', @payload)
   end

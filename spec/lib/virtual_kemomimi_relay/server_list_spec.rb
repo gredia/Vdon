@@ -17,7 +17,7 @@ RSpec.describe VirtualKemomimiRelay::ServerList do
     end
 
     before do
-      Rails.cache.delete(described_class::CACHE_KEY)
+      redis.del(described_class::CACHE_KEY, described_class::REFRESH_KEY)
       allow(Request).to receive(:new).with(:get, described_class::URL).and_return(request)
       allow(request).to receive(:add_headers).with('Accept' => 'application/json').and_return(request)
       allow(request).to receive(:perform).and_yield(response)
@@ -30,10 +30,15 @@ RSpec.describe VirtualKemomimiRelay::ServerList do
     context 'when the relay server responds with a non-success status' do
       let(:response_code) { 503 }
 
-      it 'returns an empty list without caching the failure' do
+      it 'keeps the last successful list during an outage' do
+        redis.set(described_class::CACHE_KEY, ['previous.example'].to_json)
+        expect(described_class.domains).to eq(['previous.example'])
+      end
+
+      it 'returns an empty list on cold start and backs off after a failure' do
         expect(described_class.domains).to eq([])
         expect(described_class.domains).to eq([])
-        expect(request).to have_received(:perform).twice
+        expect(request).to have_received(:perform).once
       end
     end
 

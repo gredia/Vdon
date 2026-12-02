@@ -61,6 +61,12 @@ RSpec.describe CustomEmoji, :attachment_processing do
 
     let!(:emojo) { Fabricate(:custom_emoji, shortcode: 'coolcat') }
 
+    it 'recognizes shortcodes next to Japanese text and respects ASCII word boundaries' do
+      expect(described_class.from_text('今日は:coolcat:です')).to include(emojo)
+      expect(described_class.from_text('今日は :coolcat: です')).to include(emojo)
+      expect(described_class.from_text('abc:coolcat:def')).to be_empty
+    end
+
     context 'with plain text' do
       let(:text) { 'Hello :coolcat:' }
 

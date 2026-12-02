@@ -23,6 +23,7 @@ import {
   fillPublicTimelineGaps,
   fillCommunityTimelineGaps,
   fillVirtualKemomimiRelayTimelineGaps,
+  virtualKemomimiTimelineId,
   fillListTimelineGaps,
 } from './timelines';
 
@@ -41,6 +42,10 @@ const randomUpTo = max =>
  */
 
 /**
+ * @typedef {(dispatch: Dispatch, getState: GetState) => () => void} StreamThunk
+ */
+
+/**
  * @param {string} timelineId
  * @param {string} channelName
  * @param {Object.<string, string>} params
@@ -48,13 +53,13 @@ const randomUpTo = max =>
  * @param {FallbackFunction} [options.fallback]
  * @param {() => UnknownAction} [options.fillGaps]
  * @param {(status: object) => boolean} [options.accept]
- * @returns {() => void}
+ * @returns {StreamThunk}
  */
 export const connectTimelineStream = (timelineId, channelName, params = {}, options = {}) => {
   const { messages } = getLocale();
 
   // Public streams are currently not returning personalized quote policies
-  const bogusQuotePolicy = channelName.startsWith('public') || channelName.startsWith('hashtag');
+  const bogusQuotePolicy = channelName.startsWith('public') || channelName.startsWith('hashtag') || channelName.startsWith('virtual_kemomimi_relay');
 
   return connectStream(channelName, params, (dispatch, getState) => {
     // @ts-ignore
@@ -160,7 +165,7 @@ async function refreshHomeTimelineAndNotification(dispatch) {
 }
 
 /**
- * @returns {() => void}
+ * @returns {StreamThunk}
  */
 export const connectUserStream = () =>
   connectTimelineStream('home', 'user', {}, {
@@ -172,7 +177,7 @@ export const connectUserStream = () =>
 /**
  * @param {Object} options
  * @param {boolean} [options.onlyMedia]
- * @returns {() => void}
+ * @returns {StreamThunk}
  */
 export const connectCommunityStream = ({ onlyMedia } = {}) =>
   connectTimelineStream(`community${onlyMedia ? ':media' : ''}`, `public:local${onlyMedia ? ':media' : ''}`, {}, {
@@ -184,7 +189,7 @@ export const connectCommunityStream = ({ onlyMedia } = {}) =>
  * @param {Object} options
  * @param {boolean} [options.onlyMedia]
  * @param {boolean} [options.onlyRemote]
- * @returns {() => void}
+ * @returns {StreamThunk}
  */
 export const connectPublicStream = ({ onlyMedia, onlyRemote } = {}) =>
   connectTimelineStream(`public${onlyRemote ? ':remote' : ''}${onlyMedia ? ':media' : ''}`, `public${onlyRemote ? ':remote' : ''}${onlyMedia ? ':media' : ''}`, {}, {
@@ -199,35 +204,43 @@ export const connectPublicStream = ({ onlyMedia, onlyRemote } = {}) =>
  * @param {boolean} [options.showReblogs]
  * @param {boolean} [options.showReplies]
  * @param {boolean} [options.showQuotes]
- * @param {(status: object) => boolean} [options.accept]
- * @returns {() => void}
+ * @returns {StreamThunk}
  */
-export const connectVirtualKemomimiRelayStream = ({ social, onlyMedia, showReblogs, showReplies, showQuotes, accept } = {}) =>
-  connectTimelineStream(`virtual_kemomimi_relay${social ? ':social' : ''}${onlyMedia ? ':media' : ''}`, 'virtual_kemomimi_relay', { social: social ? 'true' : 'false', only_media: onlyMedia ? 'true' : 'false' }, {
-    accept,
+export const connectVirtualKemomimiRelayStream = (options = {}) => {
+  const { social, onlyMedia, showReblogs, showReplies, showQuotes } = options;
+  const view = virtualKemomimiTimelineId({ social, onlyMedia, showReblogs, showReplies, showQuotes });
+  const stream = social ? 'virtual_kemomimi_relay:social' : 'virtual_kemomimi_relay';
+  return connectTimelineStream(view, stream, {
+    view,
+    only_media: String(!!onlyMedia),
+    with_reblogs: String(showReblogs !== false),
+    with_replies: String(showReplies !== false),
+    with_quotes: String(showQuotes !== false),
+  }, {
     // @ts-expect-error
-    fillGaps: () => fillVirtualKemomimiRelayTimelineGaps({ social, onlyMedia, showReblogs, showReplies, showQuotes })
+    fillGaps: () => fillVirtualKemomimiRelayTimelineGaps(options)
   });
+};
 
 /**
  * @param {string} columnId
  * @param {string} tagName
  * @param {boolean} onlyLocal
  * @param {(status: object) => boolean} accept
- * @returns {() => void}
+ * @returns {StreamThunk}
  */
 export const connectHashtagStream = (columnId, tagName, onlyLocal, accept) =>
   connectTimelineStream(`hashtag:${columnId}${onlyLocal ? ':local' : ''}`, `hashtag${onlyLocal ? ':local' : ''}`, { tag: tagName }, { accept });
 
 /**
- * @returns {() => void}
+ * @returns {StreamThunk}
  */
 export const connectDirectStream = () =>
   connectTimelineStream('direct', 'direct');
 
 /**
  * @param {string} listId
- * @returns {() => void}
+ * @returns {StreamThunk}
  */
 export const connectListStream = listId =>
   connectTimelineStream(`list:${listId}`, 'list', { list: listId }, {

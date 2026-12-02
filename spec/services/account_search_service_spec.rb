@@ -47,7 +47,8 @@ RSpec.describe AccountSearchService do
 
         results = subject.call('e@example.com', nil, limit: 2)
 
-        expect(results).to eq([exact, remote]).or eq([exact, remote_too])
+        expect(results.first).to eq(exact)
+        expect(results.drop(1)).to contain_exactly(remote, remote_too)
       end
     end
 

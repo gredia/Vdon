@@ -70,7 +70,14 @@ class VirtualKemomimiRelayFeed
   end
 
   def account_filters_scope
-    Status
+    # Streaming considers active mentions of both the post and its boost target.
+    statuses = Status.arel_table
+    mention = Mention.arel_table
+    ignored_mentions = Mention.active.where(account_id: account.block_relationships.select(:target_account_id))
+      .or(Mention.active.where(account_id: account.mute_relationships.select(:target_account_id)))
+      .where(mention[:status_id].eq(statuses[:id]).or(mention[:status_id].eq(statuses[:reblog_of_id])))
+
+    Status.where.not(ignored_mentions.arel.exists)
       .not_excluded_by_account(account)
       .merge(Status.not_domain_blocked_by_account(account))
   end
@@ -79,17 +86,16 @@ class VirtualKemomimiRelayFeed
     excluded_account_ids = account.excluded_from_timeline_account_ids
     excluded_domains = account.excluded_from_timeline_domains
 
-    return Status.all if excluded_account_ids.empty? && excluded_domains.empty?
-
     statuses = Status.arel_table
     reblogged_statuses = statuses.alias('vktl_reblogged_statuses')
     reblogged_accounts = Account.arel_table.alias('vktl_reblogged_accounts')
 
-    excluded_author = reblogged_statuses[:account_id].in(excluded_account_ids) if excluded_account_ids.present?
+    excluded_author = reblogged_accounts[:suspended_at].not_eq(nil)
+    excluded_author = excluded_author.or(reblogged_statuses[:account_id].in(excluded_account_ids)) if excluded_account_ids.present?
 
     if excluded_domains.present?
       excluded_domain = reblogged_accounts[:domain].in(excluded_domains)
-      excluded_author = excluded_author ? excluded_author.or(excluded_domain) : excluded_domain
+      excluded_author = excluded_author.or(excluded_domain)
     end
 
     excluded_reblog = Arel::SelectManager.new

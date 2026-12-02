@@ -1,24 +1,23 @@
 import PropTypes from 'prop-types';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 
 import { defineMessages, FormattedMessage, useIntl } from 'react-intl';
 
 import { Helmet } from '@unhead/react/helmet';
 import { NavLink } from 'react-router-dom';
 
-import PublicIcon from '@/material-icons/400-24px/public.svg?react';
+import { Column } from '@/mastodon/components/column';
+import { ColumnHeader, ColumnSettingsMenu } from '@/mastodon/components/column_header';
+import { MultiColumnMenuItems } from '@/mastodon/components/column_header/multicolumn_settings';
+import { MenuItemCheckbox } from '@/mastodon/components/menu';
 import { addColumn, removeColumn, moveColumn } from 'mastodon/actions/columns';
 import { changeSetting } from 'mastodon/actions/settings';
 import { connectVirtualKemomimiRelayStream } from 'mastodon/actions/streaming';
-import { expandVirtualKemomimiRelayTimeline } from 'mastodon/actions/timelines';
+import { expandVirtualKemomimiRelayTimeline, virtualKemomimiTimelineId } from 'mastodon/actions/timelines';
 import { DismissableBanner } from 'mastodon/components/dismissable_banner';
-import { me } from 'mastodon/initial_state';
 import { useIdentity } from 'mastodon/identity_context';
 import { useAppDispatch, useAppSelector } from 'mastodon/store';
 
-import Column from '../../components/column';
-import ColumnHeader from '../../components/column_header';
-import SettingToggle from '../notifications/components/setting_toggle';
 import StatusListContainer from '../ui/containers/status_list_container';
 
 const messages = defineMessages({
@@ -28,49 +27,26 @@ const messages = defineMessages({
 const ColumnSettings = () => {
   const dispatch = useAppDispatch();
   const settings = useAppSelector((state) => state.getIn(['settings', 'virtual_kemomimi_relay']));
-  const onChange = useCallback(
-    (key, checked) => dispatch(changeSetting(['virtual_kemomimi_relay', ...key], checked)),
-    [dispatch],
-  );
+  const onChange = ({ value, checked }) => {
+    const path = value === 'onlyMedia' ? [value] : ['shows', value];
+    dispatch(changeSetting(['virtual_kemomimi_relay', ...path], checked));
+  };
 
   return (
-    <div className='column-settings'>
-      <section>
-        <div className='column-settings__row'>
-          <SettingToggle
-            prefix='virtual_kemomimi_relay'
-            settings={settings}
-            settingPath={['shows', 'reblog']}
-            onChange={onChange}
-            label={<FormattedMessage id='home.column_settings.show_reblogs' defaultMessage='Show boosts' />}
-          />
-
-          <SettingToggle
-            prefix='virtual_kemomimi_relay'
-            settings={settings}
-            settingPath={['shows', 'quote']}
-            onChange={onChange}
-            label={<FormattedMessage id='home.column_settings.show_quotes' defaultMessage='Show quotes' />}
-          />
-
-          <SettingToggle
-            prefix='virtual_kemomimi_relay'
-            settings={settings}
-            settingPath={['shows', 'reply']}
-            onChange={onChange}
-            label={<FormattedMessage id='home.column_settings.show_replies' defaultMessage='Show replies' />}
-          />
-
-          <SettingToggle
-            prefix='virtual_kemomimi_relay'
-            settings={settings}
-            settingPath={['onlyMedia']}
-            onChange={onChange}
-            label={<FormattedMessage id='community.column_settings.media_only' defaultMessage='Media only' />}
-          />
-        </div>
-      </section>
-    </div>
+    <>
+      <MenuItemCheckbox value='reblog' checked={settings.getIn(['shows', 'reblog'], true)} onChange={onChange} keepMenuOpenOnClick>
+        <FormattedMessage id='home.column_settings.show_reblogs' defaultMessage='Show boosts' />
+      </MenuItemCheckbox>
+      <MenuItemCheckbox value='reply' checked={settings.getIn(['shows', 'reply'], true)} onChange={onChange} keepMenuOpenOnClick>
+        <FormattedMessage id='home.column_settings.show_replies' defaultMessage='Show replies' />
+      </MenuItemCheckbox>
+      <MenuItemCheckbox value='quote' checked={settings.getIn(['shows', 'quote'], true)} onChange={onChange} keepMenuOpenOnClick>
+        <FormattedMessage id='home.column_settings.show_quotes' defaultMessage='Show quotes' />
+      </MenuItemCheckbox>
+      <MenuItemCheckbox value='onlyMedia' checked={settings.get('onlyMedia', false)} onChange={onChange} keepMenuOpenOnClick>
+        <FormattedMessage id='community.column_settings.media_only' defaultMessage='Media only' />
+      </MenuItemCheckbox>
+    </>
   );
 };
 
@@ -78,47 +54,15 @@ const VirtualKemomimiRelayTimeline = ({ social, columnId, multiColumn }) => {
   const dispatch = useAppDispatch();
   const intl = useIntl();
   const { signedIn } = useIdentity();
-  const columnRef = useRef(null);
   const pinned = !!columnId;
   const settings = useAppSelector((state) => state.getIn(['settings', 'virtual_kemomimi_relay']));
   const onlyMedia = settings.get('onlyMedia', false);
   const showReblogs = settings.getIn(['shows', 'reblog'], true);
   const showReplies = settings.getIn(['shows', 'reply'], true);
   const showQuotes = settings.getIn(['shows', 'quote'], true);
-  const timelineId = `virtual_kemomimi_relay${social ? ':social' : ''}${onlyMedia ? ':media' : ''}`;
+  const timelineOptions = useMemo(() => ({ social, onlyMedia, showReblogs, showReplies, showQuotes }), [social, onlyMedia, showReblogs, showReplies, showQuotes]);
+  const timelineId = virtualKemomimiTimelineId(timelineOptions);
   const hasUnread = useAppSelector((state) => state.getIn(['timelines', timelineId, 'unread'], 0) > 0);
-
-  const timelineOptions = {
-    social,
-    onlyMedia,
-    showReblogs,
-    showReplies,
-    showQuotes,
-  };
-
-  const acceptStatus = useCallback((status) => {
-    if (status.account?.id === me) {
-      return true;
-    }
-
-    if (onlyMedia && status.media_attachments?.length === 0) {
-      return false;
-    }
-
-    if (!showReblogs && status.reblog != null) {
-      return false;
-    }
-
-    if (!showReplies && status.in_reply_to_id != null && status.in_reply_to_account_id !== me) {
-      return false;
-    }
-
-    if (!showQuotes && status.quote != null) {
-      return false;
-    }
-
-    return true;
-  }, [onlyMedia, showReblogs, showReplies, showQuotes]);
 
   const handlePin = useCallback(() => {
     if (columnId) {
@@ -136,10 +80,9 @@ const VirtualKemomimiRelayTimeline = ({ social, columnId, multiColumn }) => {
     (maxId) => {
       dispatch(expandVirtualKemomimiRelayTimeline({ ...timelineOptions, maxId }));
     },
-    [dispatch, social, onlyMedia, showReblogs, showReplies, showQuotes],
+    [dispatch, timelineOptions],
   );
 
-  const handleHeaderClick = useCallback(() => columnRef.current?.scrollTop(), []);
 
   useEffect(() => {
     dispatch(expandVirtualKemomimiRelayTimeline(timelineOptions));
@@ -147,11 +90,11 @@ const VirtualKemomimiRelayTimeline = ({ social, columnId, multiColumn }) => {
     let disconnect;
 
     if (signedIn) {
-      disconnect = dispatch(connectVirtualKemomimiRelayStream({ ...timelineOptions, accept: acceptStatus }));
+      disconnect = dispatch(connectVirtualKemomimiRelayStream(timelineOptions));
     }
 
     return () => disconnect?.();
-  }, [dispatch, signedIn, social, onlyMedia, showReblogs, showReplies, showQuotes, acceptStatus]);
+  }, [dispatch, signedIn, timelineOptions]);
 
   const prependBanner = social ? (
     <DismissableBanner id='virtual_kemomimi_relay_social_timeline'><FormattedMessage id='dismissable_banner.virtual_kemomimi_relay_social' defaultMessage='自分のサーバーとバーチャルけもみみリレー参加サーバーの公開投稿、あなたの公開投稿、自分がフォローしているアカウントの公開投稿を表示します。' /></DismissableBanner>
@@ -160,20 +103,18 @@ const VirtualKemomimiRelayTimeline = ({ social, columnId, multiColumn }) => {
   );
 
   return (
-    <Column bindToDocument={!multiColumn} ref={columnRef} label={intl.formatMessage(messages.title)}>
+    <Column bindToDocument={!multiColumn} label={intl.formatMessage(messages.title)}>
       <ColumnHeader
-        icon='globe'
-        iconComponent={PublicIcon}
-        active={hasUnread}
         title={intl.formatMessage(messages.title)}
-        onPin={handlePin}
-        onMove={handleMove}
-        onClick={handleHeaderClick}
-        pinned={pinned}
-        multiColumn={multiColumn}
-      >
-        <ColumnSettings />
-      </ColumnHeader>
+        withUnreadMarker={hasUnread}
+        withBackButton={multiColumn && 'auto'}
+        extraButtons={
+          <ColumnSettingsMenu labelPrefix={intl.formatMessage(messages.title)}>
+            <ColumnSettings />
+            {multiColumn && <MultiColumnMenuItems pinned={pinned} onPin={handlePin} onMove={handleMove} />}
+          </ColumnSettingsMenu>
+        }
+      />
 
       <div className='account__section-headline'>
         <NavLink exact to='/virtual-kemomimi-relay'>

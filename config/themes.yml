@@ -1,2 +1,10 @@
-default: styles/application.scss
-mastodon-bird-ui-auto: styles/mastodon-bird-ui-auto.scss
+default:
+  path: styles/application.scss
+  colors:
+    - indigo
+    - lime
+    - pink
+    - orange
+    - cyan
+mastodon-bird-ui-auto:
+  path: styles/mastodon-bird-ui-auto.scss

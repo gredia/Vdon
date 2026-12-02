@@ -18,7 +18,7 @@ import { logger, httpLogger, initializeLogLevel, attachWebsocketHttpLogger, crea
 import { setupMetrics } from './metrics.js';
 import * as Redis from './redis.js';
 import { isTruthy, normalizeHashtag, firstParam, statusFilterTargets } from './utils.js';
-import { VirtualKemomimiRelayServerList } from './virtual-kemomimi-relay.js';
+import { VIRTUAL_RELAY_CHANNEL, relayDelivery } from './virtual-kemomimi-relay.js';
 
 const environment = process.env.NODE_ENV || 'development';
 const PERMISSION_VIEW_FEEDS = 0x0000000000100000;
@@ -257,11 +257,6 @@ const startServer = async () => {
   const subs = {};
 
   const redisSubscribeClient = Redis.createClient(redisConfig, logger);
-  const virtualKemomimiRelayServerList = new VirtualKemomimiRelayServerList({ logger });
-
-  // Prime the cache before the first stream subscription.
-  void virtualKemomimiRelayServerList.refresh();
-
   // When checking metrics in the browser, the favicon is requested this
   // prevents the request from falling through to the API Router, which would
   // error for this endpoint:
@@ -276,7 +271,7 @@ const startServer = async () => {
 
   /**
    * @param {string[]} channels
-   * @returns {function(): void}
+   * @returns {() => void}
    */
   const subscriptionHeartbeat = channels => {
     const interval = 6 * 60;
@@ -318,7 +313,7 @@ const startServer = async () => {
   /**
    * @callback SubscriptionListener
    * @param {ReturnType<parseJSON>} json of the message
-   * @returns void
+   * @returns {void}
    */
 
   /**
@@ -447,6 +442,8 @@ const startServer = async () => {
       return onlyMedia ? 'public:local:media' : 'public:local';
     case '/api/v1/streaming/public/remote':
       return onlyMedia ? 'public:remote:media' : 'public:remote';
+    case '/api/v1/streaming/virtual_kemomimi_relay/social':
+      return 'virtual_kemomimi_relay:social';
     case '/api/v1/streaming/virtual_kemomimi_relay':
       return isTruthy(query.social) ? 'virtual_kemomimi_relay:social' : 'virtual_kemomimi_relay';
     case '/api/v1/streaming/hashtag':
@@ -659,6 +656,10 @@ const startServer = async () => {
   };
 
   /**
+   * @typedef {{mediaOnly: boolean, social: boolean, showQuotes: boolean, showReplies: boolean, showBoosts: boolean}} RelayView
+   */
+
+  /**
    * @param {string[]} channelIds
    * @param {Request} req
    * @param {import('pino').Logger} log
@@ -669,11 +670,10 @@ const startServer = async () => {
    * @param {boolean} options.needsFiltering
    * @param {boolean=} options.filterLocal
    * @param {boolean=} options.filterRemote
-   * @param {boolean=} options.virtualKemomimiRelay
-   * @param {boolean=} options.includeFollowed
+   * @param {RelayView=} options.relayView
    * @returns {SubscriptionListener}
    */
-  const streamFrom = (channelIds, req, log, output, attachCloseHandler, destinationType, { needsFiltering, filterLocal, filterRemote, virtualKemomimiRelay, includeFollowed } = { needsFiltering: false, filterLocal: false, filterRemote: false, virtualKemomimiRelay: false, includeFollowed: false }) => {
+  const streamFrom = (channelIds, req, log, output, attachCloseHandler, destinationType, { needsFiltering, filterLocal, filterRemote, relayView } = { needsFiltering: false, filterLocal: false, filterRemote: false }) => {
     log.info({ channelIds }, `Starting stream`);
 
     /**
@@ -730,32 +730,18 @@ const startServer = async () => {
 
       // Filter based on language:
       // @ts-expect-error
-      if (Array.isArray(req.chosenLanguages) && req.chosenLanguages.indexOf(payload.language) === -1) {
+      if (Array.isArray(req.chosenLanguages) && (!relayView || req.chosenLanguages.length > 0) && req.chosenLanguages.indexOf(payload.language) === -1) {
         // @ts-expect-error
         log.debug(`Message ${payload.id} filtered by language (${payload.language})`);
         return;
       }
 
-      // @ts-expect-error
-      const accountDomain = payload.account.acct.split('@')[1];
       let needsVirtualKemomimiRelayFollowCheck = false;
-
-      if (virtualKemomimiRelay) {
-        if (!req.accountId) {
-          return;
-        }
-
-        // @ts-expect-error
-        const ownStatus = String(payload.account.id) === String(req.accountId);
-        const serverListed = accountDomain && virtualKemomimiRelayServerList.cachedDomains().has(accountDomain.toLowerCase());
-
-        if (!ownStatus && !localPayload && !serverListed) {
-          if (includeFollowed) {
-            needsVirtualKemomimiRelayFollowCheck = true;
-          } else {
-            return;
-          }
-        }
+      if (relayView) {
+        if (!req.accountId) return;
+        const delivery = relayDelivery(message, relayView);
+        if (delivery === 'skip') return;
+        needsVirtualKemomimiRelayFollowCheck = delivery === 'check-follow';
       }
 
       // When the account is not logged in, it is not necessary to confirm the block or mute
@@ -1097,6 +1083,11 @@ const startServer = async () => {
    * @property {string} [tag]
    * @property {string} [list]
    * @property {string} [only_media]
+   * @property {string} [social]
+   * @property {string} [with_quotes]
+   * @property {string} [with_reblogs]
+   * @property {string} [with_replies]
+   * @property {string} [view] Optional client identifier for multiplexed relay columns
    */
 
   /**
@@ -1117,7 +1108,7 @@ const startServer = async () => {
    * @param {Request} req
    * @param {string} name
    * @param {StreamParams} params
-   * @returns {Promise.<{ channelIds: string[], options: { needsFiltering: boolean, filterLocal?: boolean, filterRemote?: boolean, virtualKemomimiRelay?: boolean, includeFollowed?: boolean } }>}
+   * @returns {Promise.<{ channelIds: string[], options: { needsFiltering: boolean, filterLocal?: boolean, filterRemote?: boolean, relayView?: RelayView } }>}
    */
   const channelNameToIds = (req, name, params) => new Promise((resolve, reject) => {
     /**
@@ -1136,14 +1127,23 @@ const startServer = async () => {
       });
     };
 
-    /** @param {boolean} includeFollowed */
-    const resolveVirtualKemomimiRelay = includeFollowed => {
-      virtualKemomimiRelayServerList.refresh().then(() => {
-        resolve({
-          channelIds: isTruthy(params.only_media) ? ['timeline:public:local:media', 'timeline:public:remote:media'] : ['timeline:public:local', 'timeline:public:remote'],
-          options: { needsFiltering: true, virtualKemomimiRelay: true, includeFollowed },
-        });
-      }).catch(reject);
+    /** @param {boolean} social */
+    const resolveVirtualKemomimiRelay = social => {
+      if (!req.accountId) return reject(new AuthenticationError('User token required'));
+      if (params.view && !/^[a-z0-9_:-]{1,96}$/.test(params.view)) return reject(new RequestError('Invalid relay view'));
+      return resolve({
+        channelIds: [VIRTUAL_RELAY_CHANNEL],
+        options: {
+          needsFiltering: true,
+          relayView: {
+            social: social || isTruthy(params.social),
+            mediaOnly: isTruthy(params.only_media),
+            showBoosts: params.with_reblogs === undefined || isTruthy(params.with_reblogs),
+            showReplies: params.with_replies === undefined || isTruthy(params.with_replies),
+            showQuotes: params.with_quotes === undefined || isTruthy(params.with_quotes),
+          },
+        },
+      });
     };
 
     switch (name) {
@@ -1237,6 +1237,7 @@ const startServer = async () => {
    * @returns {string[]}
    */
   const streamNameFromChannelName = (channelName, params) => {
+    if (channelName.startsWith('virtual_kemomimi_relay') && params.view) return [channelName, params.view];
     if (channelName === 'list' && params.list) {
       return [channelName, params.list];
     } else if (['hashtag', 'hashtag:local'].includes(channelName) && params.tag) {
@@ -1251,8 +1252,19 @@ const startServer = async () => {
    * @property {import('ws').WebSocket & { isAlive: boolean}} websocket
    * @property {Request} request
    * @property {import('pino').Logger} logger
-   * @property {Object.<string, { channelName: string, listener: SubscriptionListener, stopHeartbeat: function(): void }>} subscriptions
+   * @property {Object.<string, { channelName: string, listener: SubscriptionListener, channelIds: string[], stopHeartbeat: () => void }>} subscriptions
    */
+
+  /**
+   * Several relay columns can share a Redis topic while having different filters.
+   * @param {string[]} channelIds
+   * @param {string} channelName
+   * @param {StreamParams} params
+   */
+  const subscriptionKey = (channelIds, channelName, params) =>
+    channelIds[0] === VIRTUAL_RELAY_CHANNEL
+      ? JSON.stringify([channelName, params.view ?? '', isTruthy(params.social), isTruthy(params.only_media), params.with_reblogs, params.with_replies, params.with_quotes])
+      : channelIds.join(';');
 
   /**
    * @param {WebSocketSession} session
@@ -1265,7 +1277,8 @@ const startServer = async () => {
       channelIds,
       options,
     }) => {
-      if (subscriptions[channelIds.join(';')]) {
+      const key = subscriptionKey(channelIds, channelName, params);
+      if (subscriptions[key]) {
         return;
       }
 
@@ -1275,7 +1288,8 @@ const startServer = async () => {
 
       metrics.connectedChannels.labels({ type: 'websocket', channel: channelName }).inc();
 
-      subscriptions[channelIds.join(';')] = {
+      subscriptions[key] = {
+        channelIds,
         channelName,
         listener,
         stopHeartbeat,
@@ -1297,16 +1311,13 @@ const startServer = async () => {
 
   /**
    * @param {WebSocketSession} session
-   * @param {string[]} channelIds
+   * @param {string} key
    */
-  const removeSubscription = ({ request, logger, subscriptions }, channelIds) => {
-    logger.info({ channelIds, accountId: request.accountId }, `Ending stream`);
-
-    const subscription = subscriptions[channelIds.join(';')];
-
-    if (!subscription) {
-      return;
-    }
+  const removeSubscription = ({ request, logger, subscriptions }, key) => {
+    const subscription = subscriptions[key];
+    if (!subscription) return;
+    const { channelIds } = subscription;
+    logger.info({ channelIds, accountId: request.accountId }, 'Ending stream');
 
     channelIds.forEach(channelId => {
       unsubscribe(channelId, subscription.listener);
@@ -1315,7 +1326,7 @@ const startServer = async () => {
     metrics.connectedChannels.labels({ type: 'websocket', channel: subscription.channelName }).dec();
     subscription.stopHeartbeat();
 
-    delete subscriptions[channelIds.join(';')];
+    delete subscriptions[key];
   };
 
   /**
@@ -1328,7 +1339,7 @@ const startServer = async () => {
     const { websocket, request, logger } = session;
 
     channelNameToIds(request, channelName, params).then(({ channelIds }) => {
-      removeSubscription(session, channelIds);
+      removeSubscription(session, subscriptionKey(channelIds, channelName, params));
     }).catch(err => {
       logger.error({err}, 'Websocket unsubscribe error');
 
@@ -1357,6 +1368,7 @@ const startServer = async () => {
     subscribe(systemChannelId, listener);
 
     subscriptions[accessTokenChannelId] = {
+      channelIds: [accessTokenChannelId],
       channelName: 'system',
       listener,
       stopHeartbeat: () => {
@@ -1364,6 +1376,7 @@ const startServer = async () => {
     };
 
     subscriptions[systemChannelId] = {
+      channelIds: [systemChannelId],
       channelName: 'system',
       listener,
       stopHeartbeat: () => {
@@ -1403,8 +1416,8 @@ const startServer = async () => {
     ws.on('close', function onWebsocketClose() {
       const subscriptions = Object.keys(session.subscriptions);
 
-      subscriptions.forEach(channelIds => {
-        removeSubscription(session, channelIds.split(';'));
+      subscriptions.forEach(key => {
+        removeSubscription(session, key);
       });
 
       // Decrement the metrics for connected clients:

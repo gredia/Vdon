@@ -87,6 +87,7 @@ class BatchedRemoveStatusService < BaseService
 
     payload = { event: :delete, payload: status.id.to_s }.to_json
 
+    pipeline.publish(VirtualKemomimiRelay::Stream::CHANNEL, payload)
     pipeline.publish('timeline:public', payload)
     pipeline.publish(status.local? ? 'timeline:public:local' : 'timeline:public:remote', payload)
 

@@ -18,6 +18,7 @@ class FanOutOnWriteService < BaseService
 
     warm_payload_cache!
 
+    VirtualKemomimiRelay::Stream.publish(status, update: update?, redis: redis) { rendered_status }
     fan_out_to_local_recipients!
     fan_out_to_public_recipients! if broadcastable?
     fan_out_to_public_streams! if broadcastable?
