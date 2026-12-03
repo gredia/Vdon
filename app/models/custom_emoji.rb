@@ -30,10 +30,8 @@ class CustomEmoji < ApplicationRecord
   MAX_FEDERATED_SHORTCODE_SIZE = 2048
 
   SHORTCODE_RE_FRAGMENT = '[a-zA-Z0-9_]{2,}'
-
-  SCAN_RE = /(?<=[^a-zA-Z0-9:]|\n|^)
-    :(#{SHORTCODE_RE_FRAGMENT}):
-    (?=[^a-zA-Z0-9:]|$)/x
+  SHORTCODE_RE = /:#{SHORTCODE_RE_FRAGMENT}:/
+  SHORTCODE_RUN_RE = /(?<![a-zA-Z0-9:])(?:#{SHORTCODE_RE.source})+(?![a-zA-Z0-9:])/
   SHORTCODE_ONLY_RE = /\A#{SHORTCODE_RE_FRAGMENT}\z/
 
   IMAGE_MIME_TYPES = %w(image/png image/gif image/webp).freeze
@@ -84,10 +82,25 @@ class CustomEmoji < ApplicationRecord
   end
 
   class << self
+    def each_shortcode(text)
+      return enum_for(__method__, text) unless block_given?
+
+      # Apply the boundary checks to the whole run so adjacent shortcodes can be recognized together.
+      text.scan(SHORTCODE_RUN_RE) do |run|
+        start_index = Regexp.last_match.begin(0)
+
+        run.scan(SHORTCODE_RE) do |token|
+          end_index = start_index + token.length
+          yield token[1...-1], start_index, end_index
+          start_index = end_index
+        end
+      end
+    end
+
     def from_text(text, domain = nil)
       return [] if text.blank?
 
-      shortcodes = text.scan(SCAN_RE).map(&:first).uniq
+      shortcodes = each_shortcode(text).map { |shortcode| shortcode }.uniq
 
       return [] if shortcodes.empty?
 

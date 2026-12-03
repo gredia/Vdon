@@ -39,10 +39,13 @@ RSpec.describe EmojiFormatter do
     end
 
     context 'when given text with concatenated emoji shortcodes' do
-      let(:text) { preformat_text(':coolcat::coolcat:') }
+      let(:text) { preformat_text('前:coolcat::missing::coolcat:後。 :coolcat:!') }
 
-      it 'does not touch the shortcodes' do
-        expect(subject).to include(':coolcat::coolcat:')
+      it 'converts every registered shortcode in place and preserves the surrounding text' do
+        children = Nokogiri::HTML5.fragment(subject).at_css('p').children
+
+        expect(children.map { |node| node.text? ? node.text : node['alt'] })
+          .to eq(['前', ':coolcat:', ':missing:', ':coolcat:', '後。 ', ':coolcat:', '!'])
       end
     end
 

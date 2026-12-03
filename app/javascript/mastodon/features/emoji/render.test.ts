@@ -1,8 +1,14 @@
+import { createElement } from 'react';
+
+import { render, screen } from '@testing-library/react';
+
+import { EmojiHTML } from '@/mastodon/components/emoji/html';
 import { customEmojiFactory, unicodeEmojiFactory } from '@/testing/factories';
 
 import { EMOJI_MODE_TWEMOJI } from './constants';
 import * as db from './database';
 import * as loader from './loader';
+import * as mode from './mode';
 import {
   loadEmojiDataToState,
   stringToEmojiState,
@@ -106,6 +112,46 @@ describe('stringToEmojiState', () => {
 
   test('returns null for invalid emoji strings', () => {
     expect(stringToEmojiState('notanemoji')).toBeNull();
+  });
+});
+
+describe('EmojiHTML', () => {
+  test('renders adjacent custom emojis from status metadata in order', () => {
+    const appState = vi.spyOn(mode, 'useEmojiAppState').mockReturnValue({
+      assetHost: '',
+      currentLocale: 'en',
+      darkTheme: false,
+      mode: EMOJI_MODE_TWEMOJI,
+    });
+    const shortcodes = [
+      'blobcat_happy',
+      'desu',
+      'metsu',
+      'meow_smile_openmouth',
+    ];
+    const emojis = shortcodes.map((shortcode) =>
+      customEmojiFactory({
+        shortcode,
+        static_url: `/custom-emoji/${shortcode}.png`,
+      }),
+    );
+
+    try {
+      const { container } = render(
+        createElement(EmojiHTML, {
+          htmlString:
+            '<p># :blobcat_happy::desu::metsu::meow_smile_openmouth:</p>',
+          extraEmojis: emojis,
+        }),
+      );
+
+      expect(
+        screen.getAllByRole<HTMLImageElement>('img').map((img) => img.alt),
+      ).toEqual(shortcodes.map((shortcode) => `:${shortcode}:`));
+      expect(container.textContent).toBe('# ');
+    } finally {
+      appState.mockRestore();
+    }
   });
 });
 

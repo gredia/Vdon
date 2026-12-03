@@ -67,6 +67,19 @@ RSpec.describe CustomEmoji, :attachment_processing do
       expect(described_class.from_text('abc:coolcat:def')).to be_empty
     end
 
+    it 'looks up adjacent shortcodes in order and returns each matching enabled emoji once' do
+      desu = Fabricate(:custom_emoji, shortcode: 'desu')
+      Fabricate(:custom_emoji, shortcode: 'disabled', disabled: true)
+      Fabricate(:custom_emoji, shortcode: 'remote', domain: 'remote.example')
+
+      expect(described_class.from_text('今日は:desu::coolcat::missing::disabled::remote::desu:です'))
+        .to eq([desu, emojo])
+    end
+
+    it 'rejects a whole run with an invalid boundary or delimiter' do
+      expect(described_class.from_text('abc:coolcat::coolcat: :coolcat::coolcat:def :coolcat:::coolcat: ::coolcat::')).to be_empty
+    end
+
     context 'with plain text' do
       let(:text) { 'Hello :coolcat:' }
 

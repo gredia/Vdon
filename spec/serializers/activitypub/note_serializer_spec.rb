@@ -43,6 +43,19 @@ RSpec.describe ActivityPub::NoteSerializer do
       .and(not_include(reply_by_account_visibility_direct.uri)) # Replies with direct visibility
   end
 
+  context 'with adjacent custom emoji' do
+    let(:shortcodes) { %w(blobcat_happy desu metsu meow_smile_openmouth) }
+    let(:text) { '# :blobcat_happy::desu::metsu::meow_smile_openmouth:' }
+    let(:parent) { Fabricate(:status, account: account, text: text).reload }
+
+    before { shortcodes.each { |shortcode| Fabricate(:custom_emoji, shortcode: shortcode) } }
+
+    it 'serializes each emoji tag alongside the original shortcodes' do
+      expect(subject['content']).to eq("<p>#{text}</p>")
+      expect(subject['tag']).to match(shortcodes.map { |shortcode| a_hash_including('type' => 'Emoji', 'name' => ":#{shortcode}:") })
+    end
+  end
+
   context 'with tagged featured collections' do
     let(:collection) { Fabricate(:collection) }
 

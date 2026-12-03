@@ -3,8 +3,6 @@
 class EmojiFormatter
   include RoutingHelper
 
-  DISALLOWED_BOUNDING_REGEX = /[[:alnum:]:]/
-
   attr_reader :html, :custom_emojis, :options
 
   # @param [ActiveSupport::SafeBuffer] html
@@ -34,32 +32,19 @@ class EmojiFormatter
     end
 
     tree.xpath('./text()|.//text()[not(ancestor[@class="invisible"])]').to_a.each do |node|
-      i                     = -1
-      inside_shortname      = false
-      shortname_start_index = -1
-      last_index            = 0
-      text                  = node.content
-      result                = Nokogiri::XML::NodeSet.new(tree.document)
+      last_index = 0
+      text = node.content
+      result = Nokogiri::XML::NodeSet.new(tree.document)
 
-      while i + 1 < text.size
-        i += 1
+      CustomEmoji.each_shortcode(text) do |shortcode, start_index, end_index|
+        next unless (emoji = emoji_map[shortcode])
 
-        if inside_shortname && text[i] == ':'
-          inside_shortname = false
-          shortcode = text[(shortname_start_index + 1)..(i - 1)]
-          char_after = text[i + 1]
-
-          next unless (char_after.nil? || !DISALLOWED_BOUNDING_REGEX.match?(char_after)) && (emoji = emoji_map[shortcode])
-
-          result << tree.document.create_text_node(text[last_index..(shortname_start_index - 1)]) if shortname_start_index.positive?
-          result << tree.document.fragment(tag_for_emoji(shortcode, emoji))
-
-          last_index = i + 1
-        elsif text[i] == ':' && (i.zero? || !DISALLOWED_BOUNDING_REGEX.match?(text[i - 1]))
-          inside_shortname = true
-          shortname_start_index = i
-        end
+        result << tree.document.create_text_node(text[last_index...start_index]) if start_index > last_index
+        result << tree.document.fragment(tag_for_emoji(shortcode, emoji))
+        last_index = end_index
       end
+
+      next if last_index.zero?
 
       result << tree.document.create_text_node(text[last_index..])
       node.replace(result)

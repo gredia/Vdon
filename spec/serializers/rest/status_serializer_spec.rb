@@ -20,6 +20,19 @@ RSpec.describe REST::StatusSerializer do
   let(:status) { Fabricate(:status, account: alice) }
 
   context 'with a local status' do
+    context 'with adjacent custom emoji' do
+      let(:shortcodes) { %w(blobcat_happy desu metsu meow_smile_openmouth) }
+      let(:text) { '# :blobcat_happy::desu::metsu::meow_smile_openmouth:' }
+      let(:status) { Fabricate(:status, account: alice, text: text).reload }
+
+      before { shortcodes.each { |shortcode| Fabricate(:custom_emoji, shortcode: shortcode) } }
+
+      it 'serializes each emoji alongside the original shortcodes' do
+        expect(subject['content']).to eq("<p>#{text}</p>")
+        expect(subject['emojis'].pluck('shortcode')).to eq(shortcodes)
+      end
+    end
+
     context 'with a quote and a CW but no contents' do
       let(:quoted_status) { Fabricate(:status, account: alice) }
       let(:status) { Fabricate.build(:status, account: alice, text: '', spoiler_text: 'this is a CW') }

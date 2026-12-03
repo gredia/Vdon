@@ -81,6 +81,21 @@ RSpec.describe FormattingHelper do
       end
     end
 
+    context 'with adjacent custom emoji in a saved status' do
+      let(:shortcodes) { %w(blobcat_happy desu metsu meow_smile_openmouth) }
+      let(:text) { '# :blobcat_happy::desu::metsu::meow_smile_openmouth:' }
+      let(:status) { Fabricate(:status, text: text).reload }
+
+      before { shortcodes.each { |shortcode| Fabricate(:custom_emoji, shortcode: shortcode) } }
+
+      it 'renders the emoji in input order' do
+        expect(parsed_result.css('p img[rel="emoji"]').pluck('alt'))
+          .to eq(shortcodes.map { |shortcode| ":#{shortcode}:" })
+        expect(parsed_result.css('p').text).to eq('# ')
+        expect(status.reload.text).to eq(text)
+      end
+    end
+
     context 'with a spoiler and an emoji and a poll' do
       let(:status) { Fabricate(:status, text: 'Hello :world: <>', spoiler_text: 'This is a spoiler<>', poll: Fabricate.build(:poll, options: %w(Yes<> No))) }
 
