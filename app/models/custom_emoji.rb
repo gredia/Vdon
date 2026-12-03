@@ -31,7 +31,11 @@ class CustomEmoji < ApplicationRecord
 
   SHORTCODE_RE_FRAGMENT = '[a-zA-Z0-9_]{2,}'
   SHORTCODE_RE = /:#{SHORTCODE_RE_FRAGMENT}:/
-  SHORTCODE_RUN_RE = /(?<![a-zA-Z0-9:])(?:#{SHORTCODE_RE.source})+(?![a-zA-Z0-9:])/
+  # Allow a leading number, while keeping time-like text such as 12:34: literal.
+  SHORTCODE_RUN_RE = /(?<![a-zA-Z0-9:])
+    (?:[0-9]+(?!:[0-9]+:))?
+    (?<run>(?:#{SHORTCODE_RE.source})+)
+    (?![a-zA-Z0-9:])/x
   SHORTCODE_ONLY_RE = /\A#{SHORTCODE_RE_FRAGMENT}\z/
 
   IMAGE_MIME_TYPES = %w(image/png image/gif image/webp).freeze
@@ -86,10 +90,11 @@ class CustomEmoji < ApplicationRecord
       return enum_for(__method__, text) unless block_given?
 
       # Apply the boundary checks to the whole run so adjacent shortcodes can be recognized together.
-      text.scan(SHORTCODE_RUN_RE) do |run|
-        start_index = Regexp.last_match.begin(0)
+      text.scan(SHORTCODE_RUN_RE) do
+        match = Regexp.last_match
+        start_index = match.begin(:run)
 
-        run.scan(SHORTCODE_RE) do |token|
+        match[:run].scan(SHORTCODE_RE) do |token|
           end_index = start_index + token.length
           yield token[1...-1], start_index, end_index
           start_index = end_index

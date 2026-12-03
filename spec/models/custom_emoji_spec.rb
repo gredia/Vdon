@@ -80,6 +80,18 @@ RSpec.describe CustomEmoji, :attachment_processing do
       expect(described_class.from_text('abc:coolcat::coolcat: :coolcat::coolcat:def :coolcat:::coolcat: ::coolcat::')).to be_empty
     end
 
+    it 'allows a standalone number before adjacent shortcodes' do
+      expect(described_class.from_text('# 771:coolcat::coolcat:')).to eq([emojo])
+      expect(described_class.from_text('abc771:coolcat::coolcat: 771::coolcat:')).to be_empty
+    end
+
+    it 'keeps time-like text literal when a numeric shortcode exists' do
+      numeric_emoji = Fabricate(:custom_emoji, shortcode: '34')
+
+      expect(described_class.from_text(':34:')).to eq([numeric_emoji])
+      expect(described_class.from_text('12:34: 12:34:56')).to be_empty
+    end
+
     context 'with plain text' do
       let(:text) { 'Hello :coolcat:' }
 
