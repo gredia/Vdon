@@ -149,9 +149,50 @@ export const selectStatusConditions = createAppSelector(
 );
 export type StatusConditions = ReturnType<typeof selectStatusConditions>;
 
+function translationSourceLanguage(language: string | null | undefined) {
+  if (!language) {
+    return 'und';
+  }
+
+  const code = language.trim().toLowerCase();
+  return code === '' || code === 'und' ? 'und' : language;
+}
+
+export const selectCanTranslateStatus = createAppSelector(
+  [
+    selectPlainStatus,
+    selectStatusConditions,
+    (state) => state.server.translationLanguages.item,
+    (state) => state.meta.get('locale', 'en') as string,
+  ],
+  (status, { isLoggedIn, isPublic }, languages, locale) => {
+    if (!isLoggedIn || !isPublic || !status?.search_index?.trim()) {
+      return false;
+    }
+
+    const source = translationSourceLanguage(status.language);
+    const target = locale.toLowerCase().replaceAll('_', '-');
+    const [targetLanguage] = target.split('-', 1);
+    if (source.toLowerCase().split(/[-_]/, 1)[0] === targetLanguage) {
+      return false;
+    }
+
+    return (
+      languages?.[source]?.some((language) => {
+        const supported = language.toLowerCase().replaceAll('_', '-');
+        return supported === target || supported === targetLanguage;
+      }) ?? false
+    );
+  },
+);
+
 export const selectStatusInteractions = createAppSelector(
-  [(_, statusId: string) => statusId, selectStatusConditions],
-  (statusId, conditionals) => {
+  [
+    (_, statusId: string) => statusId,
+    selectStatusConditions,
+    selectCanTranslateStatus,
+  ],
+  (statusId, conditionals, canTranslate) => {
     function addAllowed(conditions: Partial<typeof conditionals>) {
       return {
         ...conditions,
@@ -188,7 +229,8 @@ export const selectStatusInteractions = createAppSelector(
       reply: addAllowed({ isLoggedIn }),
       report: addAllowed({ isLoggedIn, isNotMine }),
       revokeQuote: addAllowed({ isQuoted, isNotMine }),
-      translate: addAllowed({ isLoggedIn }),
+      showOriginal: addAllowed({ isLoggedIn }),
+      translate: { isLoggedIn, isPublic, allowed: canTranslate },
     };
 
     return {

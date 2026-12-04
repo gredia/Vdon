@@ -75,6 +75,7 @@ export interface StatusShape {
   tagged_collections: ApiCollectionJSON[];
   tags: ApiTagJSON[];
   translation?: StatusTranslation;
+  showTranslateButton?: boolean;
 
   // Interactions
   bookmarked: boolean;

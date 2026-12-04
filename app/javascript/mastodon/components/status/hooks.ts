@@ -6,6 +6,8 @@ import { useHistory } from 'react-router';
 
 import { fromJS } from 'immutable';
 
+import { TranslateIcon } from '@phosphor-icons/react';
+
 import {
   followAccount,
   unblockAccount,
@@ -279,6 +281,7 @@ export function useStatusHandlers({
       onFavourite: handlerFactory('favourite'),
       onBoost: handlerFactory('reblog'),
       onQuote: handlerFactory('quote'),
+      onShowOriginal: handlerFactory('showOriginal'),
       onTranslate: handlerFactory('translate'),
     }),
     [
@@ -547,6 +550,7 @@ export const onStatusLinksDisabled: OnElementHandler<AccountStatusShape> = (
 };
 
 const menuMessages = defineMessages({
+  translate: { id: 'status.translate', defaultMessage: 'Translate' },
   delete: { id: 'status.delete', defaultMessage: 'Delete' },
   redraft: { id: 'status.redraft', defaultMessage: 'Delete & re-draft' },
   edit: { id: 'status.edit', defaultMessage: 'Edit' },
@@ -755,6 +759,18 @@ function getMenuItems({
 
   if (!isLoggedIn) {
     return menu;
+  }
+
+  if (
+    interactions.translate &&
+    (!status.translation || status.translation.isLoading)
+  ) {
+    menu.push({
+      text: intl.formatMessage(menuMessages.translate),
+      icon: TranslateIcon,
+      disabled: status.translation?.isLoading,
+      action: onStatusInteraction('translate'),
+    });
   }
 
   if (quickBoosting) {

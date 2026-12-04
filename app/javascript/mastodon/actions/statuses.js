@@ -1,3 +1,4 @@
+import { nanoid } from '@reduxjs/toolkit';
 import { defineMessages } from 'react-intl';
 
 import { browserHistory } from 'mastodon/components/router';
@@ -320,19 +321,34 @@ export function toggleStatusCollapse(id, isCollapsed) {
   };
 }
 
-export const translateStatus = id => (dispatch) => {
-  dispatch(translateStatusRequest(id));
+export const translateStatus = id => async (dispatch, getState) => {
+  const status = getState().statuses.get(id);
+  if (!status?.get('id') || status.get('translation')) {
+    return;
+  }
 
-  api().post(`/api/v1/statuses/${id}/translate`).then(response => {
-    dispatch(translateStatusSuccess(id, response.data));
-  }).catch(error => {
-    dispatch(translateStatusFail(id, error));
-  });
+  const requestId = nanoid();
+  dispatch(translateStatusRequest(id, requestId));
+
+  const isCurrentRequest = () =>
+    getState().statuses.getIn([id, 'translation', 'requestId']) === requestId;
+
+  try {
+    const response = await api().post(`/api/v1/statuses/${id}/translate`);
+    if (isCurrentRequest()) {
+      dispatch(translateStatusSuccess(id, response.data));
+    }
+  } catch (error) {
+    if (isCurrentRequest()) {
+      dispatch(translateStatusFail(id, error));
+    }
+  }
 };
 
-export const translateStatusRequest = id => ({
+export const translateStatusRequest = (id, requestId) => ({
   type: STATUS_TRANSLATE_REQUEST,
   id,
+  requestId,
 });
 
 export const translateStatusSuccess = (id, translation) => ({
@@ -347,11 +363,12 @@ export const translateStatusFail = (id, error) => ({
   error,
 });
 
-export const undoStatusTranslation = (id, pollId) => ({
-  type: STATUS_TRANSLATE_UNDO,
-  id,
-  pollId,
-});
+export const undoStatusTranslation = (id, pollId) => (dispatch, getState) => {
+  const translation = getState().statuses.getIn([id, 'translation']);
+  if (translation && !translation.get('isLoading')) {
+    dispatch({ type: STATUS_TRANSLATE_UNDO, id, pollId });
+  }
+};
 
 export const navigateToStatus = (statusId) => {
   return (_dispatch, getState) => {

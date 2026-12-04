@@ -67,10 +67,23 @@ export function normalizeStatus(status, normalOldStatus, { bogusQuotePolicy = fa
     normalStatus.filtered = status.filtered.map(normalizeFilterResult);
   }
 
-  // Only calculate these values when status first encountered and
-  // when the underlying values change. Otherwise keep the ones
-  // already in the reducer
-  if (normalOldStatus && normalOldStatus.get('content') === normalStatus.content && normalOldStatus.get('spoiler_text') === normalStatus.spoiler_text) {
+  // A content warning without a body is displayed as the body.
+  if (normalStatus.spoiler_text && !normalStatus.content && !normalStatus.quote) {
+    normalStatus.content = normalStatus.spoiler_text;
+    normalStatus.spoiler_text = '';
+  }
+
+  const contentUnchanged =
+    normalOldStatus &&
+    normalOldStatus.get('content') === normalStatus.content &&
+    (normalOldStatus.get('spoiler_text') ?? '') === (normalStatus.spoiler_text ?? '');
+
+  // Reuse translation state only while the status revision is unchanged.
+  if (
+    contentUnchanged &&
+    (normalOldStatus.get('edited_at') ?? null) === (normalStatus.edited_at ?? null) &&
+    (normalOldStatus.get('language') ?? null) === (normalStatus.language ?? null)
+  ) {
     normalStatus.search_index = normalOldStatus.get('search_index');
     normalStatus.contentHtml = normalOldStatus.get('contentHtml');
     normalStatus.spoilerHtml = normalOldStatus.get('spoilerHtml');
@@ -80,21 +93,18 @@ export function normalizeStatus(status, normalOldStatus, { bogusQuotePolicy = fa
     if (normalOldStatus.get('translation')) {
       normalStatus.translation = normalOldStatus.get('translation');
     }
-  } else {
-    // If the status has a CW but no contents, treat the CW as if it were the
-    // status' contents, to avoid having a CW toggle with seemingly no effect.
-    if (normalStatus.spoiler_text && !normalStatus.content && !normalStatus.quote) {
-      normalStatus.content = normalStatus.spoiler_text;
-      normalStatus.spoiler_text = '';
+    if (normalOldStatus.get('showTranslateButton')) {
+      normalStatus.showTranslateButton = true;
     }
-
+  } else {
     const spoilerText   = normalStatus.spoiler_text || '';
-    const searchContent = ([spoilerText, status.content].concat((status.poll && status.poll.options) ? status.poll.options.map(option => option.title) : [])).concat(status.media_attachments.map(att => att.description)).join('\n\n').replace(/<br\s*\/?>/g, '\n').replace(/<\/p><p>/g, '\n\n');
 
-    normalStatus.search_index = domParser.parseFromString(searchContent, 'text/html').documentElement.textContent;
+    normalStatus.search_index = searchTextFromRawStatus(status);
     normalStatus.contentHtml  = normalStatus.content;
     normalStatus.spoilerHtml  = escapeTextContentForBrowser(spoilerText);
-    normalStatus.hidden       = expandSpoilers ? false : spoilerText.length > 0 || normalStatus.sensitive;
+    normalStatus.hidden       = contentUnchanged
+      ? normalOldStatus.get('hidden')
+      : !expandSpoilers && (spoilerText.length > 0 || normalStatus.sensitive);
 
     // Remove quote fallback link from the DOM so it doesn't mess with paragraph margins
     if (normalStatus.quote) {
@@ -117,7 +127,7 @@ export function normalizeStatus(status, normalOldStatus, { bogusQuotePolicy = fa
     normalStatus.quote_approval ||= normalOldStatus.get('quote_approval');
 
     const list = normalOldStatus.get('media_attachments');
-    if (normalStatus.media_attachments && list) {
+    if (normalStatus.translation && normalStatus.media_attachments && list) {
       normalStatus.media_attachments.forEach(item => {
         const oldItem = list.find(i => i.get('id') === item.id);
         if (oldItem && oldItem.get('description') === item.description) {

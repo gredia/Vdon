@@ -65,7 +65,8 @@ export function importFetchedStatuses(statuses, options = {}) {
     const collections = [];
 
     function processStatus(status) {
-      pushUnique(normalStatuses, normalizeStatus(status, getState().getIn(['statuses', status.id]), options));
+      const normalizedStatus = normalizeStatus(status, getState().getIn(['statuses', status.id]), options);
+      pushUnique(normalStatuses, normalizedStatus);
       pushUnique(accounts, status.account);
 
       if (status.filtered) {
@@ -81,7 +82,8 @@ export function importFetchedStatuses(statuses, options = {}) {
       }
 
       if (status.poll?.id) {
-        pushUnique(polls, createPollFromServerJSON(status.poll, getState().polls[status.poll.id]));
+        const previousPoll = normalizedStatus.translation ? getState().polls[status.poll.id] : undefined;
+        pushUnique(polls, createPollFromServerJSON(status.poll, previousPoll));
       }
 
       if (status.tagged_collections.length) {

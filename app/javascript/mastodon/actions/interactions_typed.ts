@@ -60,6 +60,7 @@ export type StatusInteractionIntent =
   | 'reply'
   | 'report'
   | 'revokeQuote'
+  | 'showOriginal'
   | 'translate';
 
 const messages = defineMessages({
@@ -290,12 +291,14 @@ export const statusInteraction = createAppThunk(
           }),
         );
         return;
-      case 'translate':
-        if (status.translation) {
+      case 'showOriginal':
+        if (status.translation && !status.translation.isLoading) {
           dispatch(undoStatusTranslation(statusId, status.poll));
-        } else {
-          dispatch(translateStatus(statusId));
         }
+        return;
+      case 'translate':
+        void dispatch(translateStatus(statusId));
+        return;
     }
   },
 );

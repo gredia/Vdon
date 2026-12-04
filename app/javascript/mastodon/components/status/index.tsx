@@ -124,6 +124,7 @@ export const Status: React.FC<StatusProps> = ({
     isFiltered,
     showDespiteFilter,
     onFilterToggle,
+    onShowOriginal,
     onTranslate,
     onOpenCallback,
     onOpenClick,
@@ -220,7 +221,11 @@ export const Status: React.FC<StatusProps> = ({
               classes.connectNextReply,
           )}
         >
-          <TranslateButton status={status} onTranslate={onTranslate} />
+          <TranslateButton
+            status={status}
+            onShowOriginal={onShowOriginal}
+            onTranslate={onTranslate}
+          />
 
           <StatusWarning
             statusId={status.id}
@@ -243,7 +248,6 @@ export const Status: React.FC<StatusProps> = ({
               status={status}
               statusContent={statusContent}
               onReadMore={onOpenCallback}
-              onTranslate={onTranslate}
               collapsible={variant !== 'page'}
             >
               {!!status.poll && (
@@ -333,7 +337,9 @@ const StatusHotkeys = ({
         openProfile: handlers.onOpenProfile,
         toggleHidden: handlers.onToggleHidden,
         openMedia: handlers.onOpenMedia,
-        onTranslate: handlers.onTranslate,
+        onTranslate: status.translation
+          ? handlers.onShowOriginal
+          : handlers.onTranslate,
         ...registeredHandlers,
       }}
       focusable={!unfocusable}

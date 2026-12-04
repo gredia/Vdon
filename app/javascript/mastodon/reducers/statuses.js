@@ -26,6 +26,7 @@ import {
   STATUS_COLLAPSE,
   STATUS_TRANSLATE_REQUEST,
   STATUS_TRANSLATE_SUCCESS,
+  STATUS_TRANSLATE_FAIL,
   STATUS_TRANSLATE_UNDO,
   STATUS_FETCH_REQUEST,
   STATUS_FETCH_FAIL,
@@ -53,15 +54,23 @@ const statusTranslateSuccess = (state, id, translation) => {
     if (translation.media_attachments && list) {
       translation.media_attachments.forEach(item => {
         const index = list.findIndex(i => i.get('id') === item.id);
-        map.setIn([id, 'media_attachments', index, 'translation'], fromJS({ description: item.description }));
+        if (index !== -1) {
+          map.setIn([id, 'media_attachments', index, 'translation'], fromJS({ description: item.description }));
+        }
       });
     }
   });
 };
 
 const statusTranslateUndo = (state, id) => {
+  const translation = state.getIn([id, 'translation']);
+  if (!translation || translation.get('isLoading')) {
+    return state;
+  }
+
   return state.withMutations(map => {
     map.deleteIn([id, 'translation']);
+    map.setIn([id, 'showTranslateButton'], true);
     map.getIn([id, 'media_attachments']).forEach((item, index) => map.deleteIn([id, 'media_attachments', index, 'translation']));
   });
 };
@@ -148,9 +157,13 @@ export default function statuses(state = initialState, action) {
   case timelineDelete.type:
     return deleteStatus(state, action.payload.statusId, action.payload.references);
   case STATUS_TRANSLATE_REQUEST:
-    return state.setIn([action.id, 'translation', 'isLoading'], true);
+    return state.setIn([action.id, 'translation'], ImmutableMap({ isLoading: true, requestId: action.requestId }));
   case STATUS_TRANSLATE_SUCCESS:
     return statusTranslateSuccess(state, action.id, action.translation);
+  case STATUS_TRANSLATE_FAIL:
+    return state.getIn([action.id, 'translation', 'isLoading'])
+      ? state.deleteIn([action.id, 'translation'])
+      : state;
   case STATUS_TRANSLATE_UNDO:
     return statusTranslateUndo(state, action.id);
   default:
