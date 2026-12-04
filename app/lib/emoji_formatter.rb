@@ -11,6 +11,7 @@ class EmojiFormatter
   # @option options [Boolean] :animate
   # @option options [String] :style
   # @option options [String] :raw_shortcode
+  # @option options [Boolean] :allow_adjacent_text
   def initialize(html, custom_emojis, options = {})
     raise ArgumentError unless html.html_safe?
 
@@ -36,7 +37,7 @@ class EmojiFormatter
       text = node.content
       result = Nokogiri::XML::NodeSet.new(tree.document)
 
-      CustomEmoji.each_shortcode(text) do |shortcode, start_index, end_index|
+      CustomEmoji.each_shortcode(text, allow_adjacent_text: options[:allow_adjacent_text]) do |shortcode, start_index, end_index|
         next unless (emoji = emoji_map[shortcode])
 
         result << tree.document.create_text_node(text[last_index...start_index]) if start_index > last_index

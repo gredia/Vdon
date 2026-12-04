@@ -16,6 +16,21 @@ RSpec.describe REST::AccountSerializer do
   let(:account) { user.account }
   let(:current_user) { Fabricate(:user) }
 
+  context 'when a remote display name contains an attached custom emoji' do
+    let(:display_name) { 'Reina_Sakiria:tex_trans_tool_icon:' }
+    let(:account) { Fabricate(:remote_account, display_name: display_name).reload }
+
+    before { Fabricate(:custom_emoji, shortcode: 'tex_trans_tool_icon', domain: account.domain) }
+
+    it 'preserves the original display name and serializes its emoji metadata' do
+      expect(subject)
+        .to include(
+          'display_name' => display_name,
+          'emojis' => [a_hash_including('shortcode' => 'tex_trans_tool_icon')]
+        )
+    end
+  end
+
   context 'when the account is suspended' do
     before do
       account.suspend!

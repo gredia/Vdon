@@ -36,6 +36,11 @@ class CustomEmoji < ApplicationRecord
     (?:[0-9]+(?!:[0-9]+:))?
     (?<run>(?:#{SHORTCODE_RE.source})+)
     (?![a-zA-Z0-9:])/x
+  # Display names allow inline shortcodes, but time-like numeric text stays literal.
+  INLINE_SHORTCODE_RUN_RE = /(?<!:)
+    (?!(?<=[0-9]):[0-9]+:)
+    (?<run>(?:#{SHORTCODE_RE.source})+)
+    (?!:)/x
   SHORTCODE_ONLY_RE = /\A#{SHORTCODE_RE_FRAGMENT}\z/
 
   IMAGE_MIME_TYPES = %w(image/png image/gif image/webp).freeze
@@ -86,11 +91,11 @@ class CustomEmoji < ApplicationRecord
   end
 
   class << self
-    def each_shortcode(text)
-      return enum_for(__method__, text) unless block_given?
+    def each_shortcode(text, allow_adjacent_text: false)
+      return enum_for(__method__, text, allow_adjacent_text: allow_adjacent_text) unless block_given?
 
       # Apply the boundary checks to the whole run so adjacent shortcodes can be recognized together.
-      text.scan(SHORTCODE_RUN_RE) do
+      text.scan(allow_adjacent_text ? INLINE_SHORTCODE_RUN_RE : SHORTCODE_RUN_RE) do
         match = Regexp.last_match
         start_index = match.begin(:run)
 
@@ -102,14 +107,16 @@ class CustomEmoji < ApplicationRecord
       end
     end
 
-    def from_text(text, domain = nil)
-      return [] if text.blank?
+    def from_text(text, domain = nil, display_name: nil)
+      shortcodes = []
+      each_shortcode(text) { |shortcode| shortcodes << shortcode } if text.present?
 
-      shortcodes = each_shortcode(text).map { |shortcode| shortcode }.uniq
+      # Add any inline display-name matches after the standard profile matches.
+      each_shortcode(display_name, allow_adjacent_text: true) { |shortcode| shortcodes << shortcode } if display_name.present?
 
       return [] if shortcodes.empty?
 
-      EntityCache.instance.emoji(shortcodes, domain)
+      EntityCache.instance.emoji(shortcodes.uniq, domain)
     end
 
     def search(shortcode)

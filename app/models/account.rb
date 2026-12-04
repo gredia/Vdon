@@ -538,7 +538,7 @@ class Account < ApplicationRecord
   inverse_alias :unlocked, :locked
 
   def emojis
-    @emojis ||= CustomEmoji.from_text(emojifiable_text, domain)
+    @emojis ||= CustomEmoji.from_text(emojifiable_text, domain, display_name: display_name)
   end
 
   before_validation :prepare_contents, if: :local?

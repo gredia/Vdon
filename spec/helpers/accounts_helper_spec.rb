@@ -15,6 +15,15 @@ RSpec.describe AccountsHelper do
 
       expect(helper.display_name(account)).to eq 'Username'
     end
+
+    it 'renders custom emoji without adding a space to the display name' do
+      Fabricate(:custom_emoji, shortcode: 'tex_trans_tool_icon', domain: 'example.com')
+      account = Account.new(display_name: 'Reina_Sakiria:tex_trans_tool_icon:', domain: 'example.com')
+      fragment = Nokogiri::HTML5.fragment(helper.display_name(account, custom_emojify: true))
+
+      expect(fragment.text).to eq('Reina_Sakiria')
+      expect(fragment.css('img').pluck('alt')).to eq([':tex_trans_tool_icon:'])
+    end
   end
 
   describe '#acct' do

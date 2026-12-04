@@ -81,6 +81,35 @@ RSpec.describe Account do
     end
   end
 
+  describe '#emojis' do
+    let(:display_name_shortcode) { 'tex_trans_tool_icon' }
+    let(:account) do
+      Fabricate(:account, domain: 'host.example', display_name: 'Reina_Sakiria:tex_trans_tool_icon:').reload
+    end
+
+    before do
+      Fabricate(:custom_emoji, shortcode: display_name_shortcode)
+      Fabricate(:custom_emoji, shortcode: display_name_shortcode, domain: 'other.example')
+    end
+
+    it 'looks up the display name emoji on the account domain and keeps profile text boundaries' do
+      display_name_emoji = Fabricate(:custom_emoji, shortcode: display_name_shortcode, domain: account.domain)
+      bio_emoji = Fabricate(:custom_emoji, shortcode: 'bio_emoji', domain: account.domain)
+      field_emoji = Fabricate(:custom_emoji, shortcode: 'field_emoji', domain: account.domain)
+      Fabricate(:custom_emoji, shortcode: 'hidden_emoji', domain: account.domain)
+      fields = [{ 'name' => 'Name:hidden_emoji:', 'value' => 'Value:hidden_emoji: :field_emoji:' }]
+      account.update!(note: '<p>Joined:hidden_emoji: :bio_emoji:</p>', fields: fields)
+
+      expect(account.reload.emojis).to contain_exactly(display_name_emoji, bio_emoji, field_emoji)
+    end
+
+    it 'omits disabled display name emoji without falling back to another domain' do
+      Fabricate(:custom_emoji, shortcode: display_name_shortcode, domain: account.domain, disabled: true)
+
+      expect(account.emojis).to be_empty
+    end
+  end
+
   describe '#actor_type_application?' do
     context 'when the actor is not of type application' do
       subject { Fabricate.build :account, actor_type: 'Person' }
