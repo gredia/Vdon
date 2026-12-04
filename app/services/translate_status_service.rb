@@ -8,6 +8,8 @@ class TranslateStatusService < BaseService
 
   def call(status, target_language)
     @status = status
+    @source_language = status.language.presence
+    @source_language = nil if @source_language&.strip&.casecmp?('und')
     @source_texts = source_texts
 
     target_language = target_language.split(/[_-]/).first unless target_languages.include?(target_language)
@@ -15,8 +17,8 @@ class TranslateStatusService < BaseService
 
     raise Mastodon::NotPermittedError unless permitted?
 
-    status_translation = Rails.cache.fetch("v2:translations/#{@status.language}/#{@target_language}/#{content_hash}", expires_in: CACHE_TTL) do
-      translations = translation_backend.translate(@source_texts.values, @status.language, @target_language)
+    status_translation = Rails.cache.fetch("v2:translations/#{@source_language}/#{@target_language}/#{content_hash}", expires_in: CACHE_TTL) do
+      translations = translation_backend.translate(@source_texts.values, @source_language, @target_language)
       build_status_translation(translations)
     end
 
@@ -42,7 +44,7 @@ class TranslateStatusService < BaseService
   end
 
   def target_languages
-    languages[@status.language] || []
+    languages[@source_language] || []
   end
 
   def content_hash

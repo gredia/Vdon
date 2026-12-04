@@ -5,7 +5,8 @@ require 'rails_helper'
 RSpec.describe TranslateStatusService do
   subject(:service) { described_class.new }
 
-  let(:status) { Fabricate(:status, text: text, spoiler_text: spoiler_text, language: 'en', preloadable_poll: poll, media_attachments: media_attachments) }
+  let(:status) { Fabricate(:status, text: text, spoiler_text: spoiler_text, language: source_language, preloadable_poll: poll, media_attachments: media_attachments) }
+  let(:source_language) { 'en' }
   let(:text) { 'Hello' }
   let(:spoiler_text) { '' }
   let(:poll) { nil }
@@ -19,10 +20,10 @@ RSpec.describe TranslateStatusService do
     subject { described_class.new.call(status, lang) }
 
     let(:lang) { 'es' }
+    let(:translation_service) { TranslationService.new }
 
     before do
-      translation_service = TranslationService.new
-      allow(translation_service).to receive(:languages).and_return({ 'en' => ['es', 'es-MX'] })
+      allow(translation_service).to receive(:languages).and_return({ 'en' => ['es', 'es-MX'], nil => ['es'] })
       allow(translation_service).to receive(:translate) do |texts|
         texts.map do |text|
           TranslationService::Translation.new(
@@ -45,6 +46,17 @@ RSpec.describe TranslateStatusService do
           provider: 'Dummy',
           status: status
         )
+    end
+
+    [nil, '', 'und', ' UND '].each do |unknown_language|
+      context "when the source language is #{unknown_language.inspect}" do
+        let(:source_language) { unknown_language }
+
+        it 'asks the provider to detect the source language', :aggregate_failures do
+          expect(subject.content).to eq '<p>Hola</p>'
+          expect(translation_service).to have_received(:translate).with(['<p>Hello</p>'], nil, 'es')
+        end
+      end
     end
 
     describe 'status has content with custom emoji' do

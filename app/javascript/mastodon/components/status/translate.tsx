@@ -1,7 +1,14 @@
+import { useEffect, useState } from 'react';
+
 import { FormattedMessage, useIntl } from 'react-intl';
 
 import { TranslateIcon } from '@phosphor-icons/react';
 
+import {
+  removeHashtags,
+  replaceMentions,
+  replaceUrls,
+} from '@/mastodon/features/compose/util/url_regex';
 import { useIdentity } from '@/mastodon/identity_context';
 import { languages as preloadedLanguages } from '@/mastodon/initial_state';
 import type { AnyStatusShape } from '@/mastodon/models/status';
@@ -11,24 +18,94 @@ import { Button } from '../button';
 
 import classes from './styles.module.scss';
 
+const japaneseKana = /[\p{Script=Hiragana}\p{Script=Katakana}]/u;
+const shortMention =
+  /(^|[^\p{L}\p{M}\p{N}_])@[\p{L}\p{M}\p{N}_][\p{L}\p{M}\p{N}_.-]*/gu;
+
+function translationSourceLanguage(language: string | null | undefined) {
+  if (!language) {
+    return 'und';
+  }
+  const code = language.trim().toLowerCase();
+  return code === '' || code === 'und' ? 'und' : language;
+}
+
+async function isJapaneseText(text: string) {
+  const cleanText = removeHashtags(replaceMentions(replaceUrls(text, ' '), ' '))
+    .replaceAll(shortMention, '$1')
+    .trim();
+  if (!japaneseKana.test(cleanText)) {
+    return false;
+  }
+
+  const { guessLanguage } =
+    await import('@/mastodon/features/compose/util/language_detection');
+  return guessLanguage(cleanText) === 'ja';
+}
+
+function useHideJapaneseTranslation(text: string | undefined) {
+  const [detection, setDetection] = useState<{
+    text: string;
+    isJapanese: boolean;
+  }>();
+
+  useEffect(() => {
+    if (text === undefined) {
+      return;
+    }
+
+    let active = true;
+    const finishDetection = (isJapanese: boolean) => {
+      if (active) {
+        setDetection({ text, isJapanese });
+      }
+    };
+
+    void isJapaneseText(text).then(finishDetection, () => {
+      finishDetection(false);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [text]);
+
+  // Wait for detection so the button does not flash on Japanese posts.
+  return (
+    text !== undefined && (detection?.text !== text || detection.isJapanese)
+  );
+}
+
 export const TranslateButton: React.FC<{
   status: AnyStatusShape;
   onTranslate: React.MouseEventHandler<HTMLButtonElement>;
 }> = ({ status, onTranslate }) => {
   const { signedIn } = useIdentity();
-  const targetLanguages = useAppSelector(
-    (state) => state.server.translationLanguages.item?.[status.language],
-  );
   const intl = useIntl();
+  const locale = intl.locale.replace(/[_-].*/, '');
+  const { search_index: text, translation } = status;
+  const sourceLanguage = translationSourceLanguage(status.language);
+  const targetLanguages = useAppSelector(
+    (state) => state.server.translationLanguages.item?.[sourceLanguage],
+  );
 
-  const { translation } = status;
+  const canTranslate =
+    signedIn &&
+    ['public', 'unlisted'].includes(status.visibility) &&
+    text?.trim().length !== 0 &&
+    targetLanguages?.includes(locale);
+  const detectionText =
+    canTranslate &&
+    !translation &&
+    sourceLanguage === 'und' &&
+    locale === 'ja' &&
+    text &&
+    japaneseKana.test(text)
+      ? text
+      : undefined;
+  const hideJapaneseTranslation = useHideJapaneseTranslation(detectionText);
 
-  if (
-    !signedIn ||
-    !['public', 'unlisted'].includes(status.visibility) ||
-    status.search_index?.trim().length === 0 ||
-    !targetLanguages?.includes(intl.locale.replace(/[_-].*/, ''))
-  ) {
+  if (!canTranslate || hideJapaneseTranslation) {
     return null;
   }
 

@@ -1,6 +1,6 @@
 import { Extractor, extractUrlsWithIndices } from '@agulbra/uts58';
 
-import { HASHTAG_REGEX } from '@/mastodon/utils/hashtags';
+import { HASHTAG_SEPARATORS, WORD } from '@/mastodon/utils/hashtags';
 
 const extractor = new Extractor();
 
@@ -87,6 +87,11 @@ export function replaceMentions(
   return out;
 }
 
+const HASHTAG_IN_TEXT = new RegExp(
+  `(^|\\s)[#＃][${WORD}${HASHTAG_SEPARATORS}]+`,
+  'gu',
+);
+
 export function removeHashtags(text: string) {
-  return text.replaceAll(HASHTAG_REGEX, '');
+  return text.replaceAll(HASHTAG_IN_TEXT, '$1');
 }

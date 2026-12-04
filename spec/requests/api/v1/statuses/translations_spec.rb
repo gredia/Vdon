@@ -34,7 +34,7 @@ RSpec.describe 'API V1 Statuses Translations' do
         translation = TranslationService::Translation.new(text: 'Hello')
         service = instance_double(TranslationService::DeepL, translate: [translation])
         allow(TranslationService).to receive_messages(configured?: true, configured: service)
-        Rails.cache.write('translation_service/languages', { 'es' => ['en'] })
+        Rails.cache.write('translation_service/languages', { 'es' => ['en'], nil => ['en'] })
       end
 
       context 'with a public status' do
@@ -47,6 +47,21 @@ RSpec.describe 'API V1 Statuses Translations' do
             .to have_http_status(200)
           expect(response.media_type)
             .to eq('application/json')
+        end
+      end
+
+      [nil, 'und'].each do |unknown_language|
+        context "with a public status whose language is #{unknown_language.inspect}" do
+          let(:status) { Fabricate(:status, account: user.account, text: 'Hola', language: unknown_language) }
+
+          it 'returns a translation using automatic source detection' do
+            subject
+
+            expect(response)
+              .to have_http_status(200)
+            expect(response.parsed_body)
+              .to include('content' => 'Hello', 'language' => 'en')
+          end
         end
       end
 

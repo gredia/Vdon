@@ -48,7 +48,7 @@ const messages = defineMessages({
   },
 });
 
-const MAX_HASHTAG_COUNT = 5;
+const MAX_HASHTAG_COUNT = 2;
 
 interface NavigationPanelProps {
   siteName?: string;
