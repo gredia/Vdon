@@ -67,6 +67,7 @@ RSpec.describe 'The well-known node-info endpoints' do
         nodeDescription:	'',
         optInServerDirectory: 'true',
         optInServerRecommendation: false,
+        vmimiRelayTimelineImplemented: true,
       }
     end
 
