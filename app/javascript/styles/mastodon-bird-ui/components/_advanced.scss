@@ -1,16 +1,16 @@
 // Advanced interface: columns from the left, navigation last like v4
 .layout-multiple-columns {
-  ._comp_columns_area_styles_multi_column__root {
+  ._comp_columns_area_styles_multi_column__main {
     --multi-column-gap: 0px;
 
     padding-inline-end: 0;
-    scroll-padding-inline-start: 0;
+    margin-inline: 0 var(--sidebar-width);
   }
 
   ._comp_columns_area_styles_multi_column__navigationWrapper {
     border-inline-start: 1px solid var(--color-border);
     box-sizing: border-box;
-    order: 1;
+    inset-inline: auto 0;
     padding-inline: 16px;
   }
 
